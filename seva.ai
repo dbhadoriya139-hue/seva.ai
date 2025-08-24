@@ -1,0 +1,393 @@
+import React, { useEffect, useRef, useState } from "react";
+import { motion } from "framer-motion";
+import {
+  CheckCircle,
+  Star,
+  MessageCircle,
+  Sparkles,
+  Phone,
+  Mail,
+  Linkedin,
+  X,
+} from "lucide-react";
+
+/**
+ * Seva.ai — Space-themed landing + full-page hero
+ * - Keeps the demo/auth/dashboard flow but upgrades the homepage with a smooth starfield,
+ *   centered demo CTA and bottom features grid.
+ * - Frontend-only demo: localStorage auth, 3 free credits, Razorpay links (open in new tab).
+ * - Replace the AI image URLs with your own assets later.
+ */
+
+type Tier = "free" | "pro" | "creator";
+
+type Project = { id: string; title: string; status: "ready" | "processing" };
+
+type User = {
+  email: string;
+  tier: Tier;
+  subscriptionActive: boolean;
+  credits: number;
+  projects: Project[];
+};
+
+const LOCAL_KEY = "seva_user_v4";
+const RAZORPAY_LINKS: Record<Tier, string> = {
+  free: "#",
+  pro: "https://razorpay.me/@devanshbhadoriya?amount=FNeLfUMj3NygkcAdxj9boQ%3D%3D",
+  creator: "https://razorpay.me/@devanshbhadoriya?amount=hs5%2BhsUaIlsmW%2BfZKlAvnw%3D%3D",
+};
+
+// ---------------- Starfield (canvas background) ----------------
+function Starfield() {
+  const ref = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    const canvas = ref.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    let w = (canvas.width = window.innerWidth);
+    let h = (canvas.height = window.innerHeight + 200);
+
+    const DPR = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = w * DPR;
+    canvas.height = h * DPR;
+    ctx.scale(DPR, DPR);
+
+    const stars = new Array(220).fill(0).map(() => ({
+      x: Math.random() * w,
+      y: Math.random() * h,
+      r: Math.random() * 1.3 + 0.2,
+      s: Math.random() * 0.4 + 0.02,
+      a: Math.random() * 0.7 + 0.2,
+    }));
+
+    let raf = 0;
+    const draw = () => {
+      ctx.clearRect(0, 0, w, h);
+      const g = ctx.createLinearGradient(0, 0, 0, h);
+      g.addColorStop(0, "#030217");
+      g.addColorStop(1, "#07071a");
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, w, h);
+
+      for (const s of stars) {
+        ctx.beginPath();
+        ctx.globalAlpha = s.a;
+        ctx.fillStyle = "#cfefff";
+        ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+        ctx.fill();
+        s.y += s.s;
+        if (s.y > h) {
+          s.y = 0;
+          s.x = Math.random() * w;
+        }
+      }
+
+      raf = requestAnimationFrame(draw);
+    };
+
+    draw();
+
+    const onResize = () => {
+      w = window.innerWidth;
+      h = window.innerHeight + 200;
+      const DPR2 = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = w * DPR2;
+      canvas.height = h * DPR2;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.scale(DPR2, DPR2);
+    };
+
+    window.addEventListener("resize", onResize);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener("resize", onResize);
+    };
+  }, []);
+
+  return <canvas ref={ref} className="fixed inset-0 -z-10 h-screen w-screen" aria-hidden />;
+}
+
+// ---------------- Local auth hook ----------------
+function useAuth() {
+  const [user, setUser] = useState<User | null>(() => {
+    try {
+      const raw = localStorage.getItem(LOCAL_KEY);
+      return raw ? (JSON.parse(raw) as User) : null;
+    } catch (e) {
+      return null;
+    }
+  });
+
+  useEffect(() => {
+    if (user) localStorage.setItem(LOCAL_KEY, JSON.stringify(user));
+    else localStorage.removeItem(LOCAL_KEY);
+  }, [user]);
+
+  const signup = async (email: string) => {
+    const newUser: User = { email, tier: "free", subscriptionActive: false, credits: 3, projects: [] };
+    setUser(newUser);
+    return newUser;
+  };
+
+  const login = async (email: string) => {
+    const raw = localStorage.getItem(LOCAL_KEY);
+    if (raw) {
+      const u = JSON.parse(raw) as User;
+      if (u.email === email) {
+        setUser(u);
+        return u;
+      }
+    }
+    const newUser: User = { email, tier: "free", subscriptionActive: false, credits: 3, projects: [] };
+    setUser(newUser);
+    return newUser;
+  };
+
+  const logout = () => setUser(null);
+
+  const setSubscription = (tier: Tier, credits: number) => {
+    if (!user) return;
+    const nu: User = { ...user, tier, subscriptionActive: true, credits };
+    setUser(nu);
+  };
+
+  const deductCredit = () => {
+    if (!user) return false;
+    if (user.credits <= 0) return false;
+    const nu = { ...user, credits: user.credits - 1 };
+    setUser(nu);
+    return true;
+  };
+
+  const addProject = (title: string) => {
+    if (!user) return;
+    const id = Math.random().toString(36).slice(2, 9);
+    const proj: Project = { id, title, status: "processing" };
+    const nu = { ...user, projects: [proj, ...user.projects] };
+    setUser(nu);
+    setTimeout(() => {
+      const raw = localStorage.getItem(LOCAL_KEY);
+      if (!raw) return;
+      const cur = JSON.parse(raw) as User;
+      const updated = { ...cur, projects: cur.projects.map(p => p.id === id ? { ...p, status: "ready" } : p) };
+      localStorage.setItem(LOCAL_KEY, JSON.stringify(updated));
+      setUser(updated);
+    }, 4000);
+  };
+
+  return { user, signup, login, logout, setSubscription, deductCredit, addProject };
+}
+
+// ---------------- Small UI building blocks ----------------
+function Nav({ user, onAuthOpen, onLogout }: { user: User | null; onAuthOpen: () => void; onLogout: () => void }) {
+  return (
+    <div className="fixed left-0 right-0 top-4 z-50 mx-auto max-w-7xl px-4">
+      <div className="flex items-center justify-between rounded-2xl bg-black/30 p-2 backdrop-blur">
+        <div className="flex items-center gap-3">
+          <div className="rounded-full bg-gradient-to-br from-cyan-400 to-violet-500 p-2 text-black"><Sparkles /></div>
+          <div className="text-white font-semibold">Seva.ai</div>
+        </div>
+        <div className="flex items-center gap-3">
+          <a className="text-sm text-white/80 hover:text-white" href="#pricing">Pricing</a>
+          <a className="text-sm text-white/80 hover:text-white" href="#features">Features</a>
+          {user ? (
+            <>
+              <div className="rounded-md bg-white/5 px-3 py-1 text-sm text-white">{user.email}</div>
+              <button onClick={onLogout} className="rounded-md border border-white/10 px-3 py-1 text-sm text-white">Logout</button>
+            </>
+          ) : (
+            <button onClick={onAuthOpen} className="rounded-md bg-gradient-to-r from-cyan-400 to-violet-500 px-3 py-1 text-sm font-semibold text-black">Sign up / Login</button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function CenterDemo({ onDemo }: { onDemo: () => void }) {
+  return (
+    <section className="relative flex h-[60vh] min-h-[420px] w-full items-center justify-center">
+      <motion.div initial={{ scale: 0.95, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ duration: 0.8 }} className="group relative mx-auto flex w-full max-w-3xl flex-col items-center gap-6 rounded-3xl bg-gradient-to-br from-white/3 to-white/5 p-10 text-center shadow-2xl backdrop-blur">
+        <div className="absolute -inset-1 rounded-3xl bg-gradient-to-r from-cyan-400/5 via-violet-500/5 to-cyan-400/5 opacity-0 transition group-hover:opacity-100" />
+        <h1 className="z-10 text-4xl font-extrabold tracking-tight text-white">Seva.ai — Make Viral Videos with AI</h1>
+        <p className="z-10 max-w-2xl text-white/70">Create AI avatars, text-to-video, or repurpose long clips into trending short videos — optimized for TikTok & Reels.</p>
+
+        <div className="z-10 mt-4 flex items-center gap-4">
+          <button onClick={onDemo} className="relative z-10 rounded-full bg-gradient-to-r from-cyan-400 to-violet-500 px-8 py-3 text-lg font-semibold text-black shadow-lg">Start Demo</button>
+          <a href="#features" className="z-10 rounded-full border border-white/10 px-5 py-2 text-sm text-white/80">See Features</a>
+        </div>
+
+        <div className="z-10 mt-6 grid grid-cols-3 gap-3 opacity-80 sm:grid-cols-6">
+          {['Auto-cuts','Smart Captions','Viral Templates','Avatar','Text→Video','One Tap Export'].map((t)=> (
+            <div key={t} className="rounded-md border border-white/8 px-3 py-1 text-xs text-white/80">{t}</div>
+          ))}
+        </div>
+      </motion.div>
+    </section>
+  );
+}
+
+// ---------------- Features grid (bottom) ----------------
+function FeaturesGrid() {
+  const features = [
+    { title: "Connect", subtitle: "Integrations & social channels", img: "https://images.unsplash.com/photo-1545239351-1141bd82e8a6?q=80&w=800&auto=format&fit=crop&ixlib=rb-4.0.3&s=example" },
+    { title: "Customer Care Details", subtitle: "Email & phone support", img: "https://images.unsplash.com/photo-1589571894960-20bbe2828d20?q=80&w=800&auto=format&fit=crop&ixlib=rb-4.0.3&s=example" },
+    { title: "Chat with us on WhatsApp", subtitle: "Fast support + demo help", img: "https://images.unsplash.com/photo-1515879218367-8466d910aaa4?q=80&w=800&auto=format&fit=crop&ixlib=rb-4.0.3&s=example" },
+    { title: "Track your order", subtitle: "Follow rendering progress", img: "https://images.unsplash.com/photo-1543852786-1cf6624b9987?q=80&w=800&auto=format&fit=crop&ixlib=rb-4.0.3&s=example" },
+    { title: "Bugs & Suggestions", subtitle: "Report issues — help us improve", img: "https://images.unsplash.com/photo-1556157382-97eda2d62296?q=80&w=800&auto=format&fit=crop&ixlib=rb-4.0.3&s=example" },
+    { title: "Career", subtitle: "Join the Seva team", img: "https://images.unsplash.com/photo-1522075469751-3a6694fb2f61?q=80&w=800&auto=format&fit=crop&ixlib=rb-4.0.3&s=example" },
+  ];
+
+  return (
+    <section id="features" className="mx-auto w-full max-w-7xl px-6 py-20 text-white">
+      <h2 className="mb-8 text-center text-3xl font-bold">Features & Support</h2>
+      <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+        {features.map((f) => (
+          <motion.div key={f.title} whileHover={{ y: -6 }} className="group relative overflow-hidden rounded-2xl border border-white/8 bg-white/3 p-4 shadow-lg">
+            <div className="absolute inset-0 -z-10 bg-gradient-to-br from-black/40 to-black/20 opacity-60" />
+            <img src={f.img} alt={f.title} className="h-40 w-full object-cover opacity-90 grayscale-[20%] transition group-hover:scale-105" />
+            <div className="mt-3 flex items-start gap-3">
+              <div className="rounded-full bg-cyan-400/20 p-2 text-cyan-200"><MessageCircle /></div>
+              <div>
+                <div className="font-semibold">{f.title}</div>
+                <div className="mt-1 text-sm text-white/70">{f.subtitle}</div>
+              </div>
+            </div>
+            <div className="mt-4 flex items-center justify-between">
+              <a href="#" className="rounded-md border border-white/10 px-3 py-2 text-sm text-white/90">Open</a>
+              <div className="text-xs text-white/60">More</div>
+            </div>
+          </motion.div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+// ---------------- Footer enhanced ----------------
+function Footer() {
+  return (
+    <footer className="mt-12 border-t border-white/8 bg-gradient-to-b from-black/0 to-black/30 px-6 py-10 text-white">
+      <div className="mx-auto max-w-7xl">
+        <div className="flex flex-col items-center justify-between gap-6 sm:flex-row">
+          <div className="flex items-center gap-3">
+            <div className="rounded-full bg-gradient-to-br from-cyan-400 to-violet-500 p-2 text-black"><Star /></div>
+            <div>
+              <div className="font-semibold">Seva.ai</div>
+              <div className="text-sm text-white/60">AI video creation & editing platform</div>
+            </div>
+          </div>
+          <div className="text-sm text-white/70">Support: <a className="underline" href="mailto:devanshbhadoriya1111@gmail.com">devanshbhadoriya1111@gmail.com</a></div>
+        </div>
+
+        <div className="mt-8 text-center text-xs text-white/50">© {new Date().getFullYear()} Seva.ai — Built with ❤️</div>
+      </div>
+    </footer>
+  );
+}
+
+// ---------------- AI Helper (floating) ----------------
+function AIHelper() {
+  return (
+    <div className="fixed bottom-6 right-6 z-50">
+      <button onClick={() => alert("Chat with Seva AI on WhatsApp: +91-XXXXXXXXXX (placeholder)\nOr email: devanshbhadoriya1111@gmail.com")} className="flex items-center gap-3 rounded-full bg-gradient-to-r from-cyan-400 to-violet-500 px-4 py-3 font-semibold text-black shadow-lg hover:scale-[1.02] transition">
+        <MessageCircle /> <span>Ask Seva AI</span>
+      </button>
+    </div>
+  );
+}
+
+// ---------------- Auth Modal (simple) ----------------
+function AuthModal({ open, onClose, onSignup, onLogin }: { open: boolean; onClose: () => void; onSignup: (email: string) => void; onLogin: (email: string) => void }) {
+  const [email, setEmail] = useState("");
+  if (!open) return null;
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+      <div className="w-full max-w-md rounded-2xl bg-black/90 p-6">
+        <h3 className="text-lg font-semibold text-white">Sign up / Login</h3>
+        <p className="mt-2 text-sm text-white/60">Enter your email to get 3 free demos.</p>
+        <form onSubmit={(e) => { e.preventDefault(); onSignup(email); onClose(); }} className="mt-4 flex gap-2">
+          <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" placeholder="you@mail.com" className="flex-1 rounded-md border border-white/10 bg-white/5 px-3 py-2 text-white outline-none" required />
+          <button type="submit" className="rounded-md bg-gradient-to-r from-cyan-400 to-violet-500 px-4 py-2 font-semibold text-black">Sign up</button>
+        </form>
+        <div className="mt-3 text-sm text-white/60">Already have an account?</div>
+        <form onSubmit={(e) => { e.preventDefault(); onLogin(email); onClose(); }} className="mt-2 flex gap-2">
+          <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" placeholder="you@mail.com" className="flex-1 rounded-md border border-white/10 bg-white/5 px-3 py-2 text-white outline-none" required />
+          <button type="submit" className="rounded-md border border-white/10 px-3 py-2 text-white">Login</button>
+        </form>
+        <button onClick={onClose} className="mt-4 text-sm text-white/60">Close</button>
+      </div>
+    </div>
+  );
+}
+
+// ---------------- Main App ----------------
+export default function SevaSite() {
+  const auth = useAuth();
+  const [authOpen, setAuthOpen] = useState(false);
+  const [pendingTier, setPendingTier] = useState<Tier | null>(null);
+
+  useEffect(() => { document.documentElement.classList.add("scroll-smooth"); }, []);
+
+  const handleDemo = () => {
+    if (!auth.user) {
+      setAuthOpen(true);
+      return;
+    }
+    if (auth.user.credits <= 0) {
+      alert("You have 0 credits — please subscribe to continue.");
+      return;
+    }
+    const ok = auth.deductCredit();
+    if (!ok) { alert("Failed to start demo."); return; }
+    auth.addProject("Quick Demo Video");
+    alert("Demo started — your project will appear in the dashboard shortly.");
+  };
+
+  const handleStartPayment = (tier: Tier) => {
+    const url = RAZORPAY_LINKS[tier];
+    window.open(url, "_blank");
+    setPendingTier(tier);
+  };
+
+  const handleConfirmPayment = () => {
+    if (!pendingTier || !auth.user) return;
+    const credits = pendingTier === "pro" ? 50 : 200;
+    auth.setSubscription(pendingTier, credits);
+    setPendingTier(null);
+    alert("Subscription activated — credits added.");
+  };
+
+  return (
+    <div className="min-h-screen overflow-x-hidden bg-gradient-to-b from-black to-zinc-900 text-white">
+      <Starfield />
+
+      <Nav user={auth.user} onAuthOpen={() => setAuthOpen(true)} onLogout={() => auth.logout()} />
+
+      <main className="relative z-10 mx-auto flex min-h-screen max-w-7xl flex-col items-center px-4 py-16">
+        <CenterDemo onDemo={handleDemo} />
+
+        <section className="mx-auto w-full max-w-4xl py-6 text-center">
+          <motion.h3 initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="text-xl font-semibold text-white/80">Demo Center</motion.h3>
+          <p className="mt-2 text-sm text-white/60">Try 3 free demos after signup. Subscribe to continue creating unlimited videos.</p>
+        </section>
+
+        <FeaturesGrid />
+
+        <div className="mt-8 flex items-center gap-4">
+          {pendingTier && <div className="rounded-md bg-white/5 px-3 py-2 text-sm text-white">Pending: {pendingTier}</div>}
+          {pendingTier && <button onClick={handleConfirmPayment} className="rounded-md bg-gradient-to-r from-cyan-400 to-violet-500 px-4 py-2 font-semibold text-black">Confirm Payment</button>}
+        </div>
+      </main>
+
+      <Footer />
+      <AIHelper />
+
+      <AuthModal open={authOpen} onClose={() => setAuthOpen(false)} onSignup={auth.signup} onLogin={auth.login} />
+    </div>
+  );
+}
